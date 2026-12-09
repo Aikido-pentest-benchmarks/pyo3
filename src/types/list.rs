@@ -927,7 +927,8 @@ impl DoubleEndedIterator for BoundListIterator<'_> {
                 length.0 = max_len - n;
                 Ok(())
             } else {
-                length.0 = max_len;
+                // Exhaust the iterator, like the default implementation.
+                length.0 = currently_at;
                 let remainder = n - items_left;
                 Err(unsafe { NonZero::new_unchecked(remainder) })
             }
@@ -1773,6 +1774,8 @@ mod tests {
             assert_eq!(iter.next().unwrap().extract::<i32>().unwrap(), 3);
             assert_eq!(iter.advance_by(0), Ok(()));
             assert_eq!(iter.advance_by(100), Err(NonZero::new(98).unwrap()));
+            assert!(iter.next().is_none());
+            assert!(iter.next_back().is_none());
 
             let mut iter2 = list.iter();
             assert_eq!(iter2.advance_by(6), Err(NonZero::new(1).unwrap()));
@@ -1799,6 +1802,8 @@ mod tests {
             assert_eq!(iter.next_back().unwrap().extract::<i32>().unwrap(), 3);
             assert_eq!(iter.advance_back_by(0), Ok(()));
             assert_eq!(iter.advance_back_by(100), Err(NonZero::new(98).unwrap()));
+            assert!(iter.next().is_none());
+            assert!(iter.next_back().is_none());
 
             let mut iter2 = list.iter();
             assert_eq!(iter2.advance_back_by(6), Err(NonZero::new(1).unwrap()));
