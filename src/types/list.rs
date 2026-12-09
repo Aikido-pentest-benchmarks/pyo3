@@ -555,9 +555,16 @@ impl<'py> BoundListIterator<'py> {
         list: &Bound<'py, PyList>,
         n: usize,
     ) -> Option<Bound<'py, PyAny>> {
-        let length = length.0.min(list.len());
-        let target_index = index.0 + n;
-        if target_index < length {
+        let max_len = length.0.min(list.len());
+        let target_index = match index.0.checked_add(n) {
+            Some(target_index) if target_index < max_len => target_index,
+            _ => {
+                // Like the default `nth`, a miss exhausts the iterator.
+                index.0 = index.0.max(max_len);
+                return None;
+            }
+        };
+        {
             let item = {
                 #[cfg(Py_LIMITED_API)]
                 {
@@ -571,8 +578,6 @@ impl<'py> BoundListIterator<'py> {
             };
             index.0 = target_index + 1;
             Some(item)
-        } else {
-            None
         }
     }
 
@@ -627,7 +632,7 @@ impl<'py> BoundListIterator<'py> {
         n: usize,
     ) -> Option<Bound<'py, PyAny>> {
         let length_size = length.0.min(list.len());
-        if index.0 + n < length_size {
+        if n < length_size.saturating_sub(index.0) {
             let target_index = length_size - n - 1;
             let item = {
                 #[cfg(not(Py_LIMITED_API))]
@@ -643,6 +648,8 @@ impl<'py> BoundListIterator<'py> {
             length.0 = target_index;
             Some(item)
         } else {
+            // Like the default `nth_back`, a miss exhausts the iterator.
+            length.0 = index.0.min(length_size);
             None
         }
     }
@@ -1724,6 +1731,32 @@ mod tests {
             iter3.nth(1);
             assert_eq!(iter3.nth_back(2).unwrap().extract::<i32>().unwrap(), 3);
             assert!(iter3.nth_back(0).is_none());
+        });
+    }
+
+    #[cfg(not(feature = "nightly"))]
+    #[test]
+    fn test_iter_nth_exhausts_on_miss() {
+        Python::with_gil(|py| {
+            let list = PyList::new(py, [1, 2, 3]).unwrap();
+
+            let mut iter = list.iter();
+            assert!(iter.nth(5).is_none());
+            assert!(iter.next().is_none());
+            assert!(iter.next_back().is_none());
+
+            let mut iter = list.iter();
+            assert!(iter.nth(usize::MAX).is_none());
+            assert!(iter.next().is_none());
+
+            let mut iter = list.iter();
+            assert!(iter.nth_back(5).is_none());
+            assert!(iter.next().is_none());
+            assert!(iter.next_back().is_none());
+
+            let mut iter = list.iter();
+            assert!(iter.nth_back(usize::MAX).is_none());
+            assert!(iter.next().is_none());
         });
     }
 
